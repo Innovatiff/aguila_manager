@@ -133,6 +133,15 @@ auth.onAuthStateChanged(async user => {
   if (!user) {
     document.getElementById('app').classList.remove('on');
     document.getElementById('login').style.display = '';
+    // Al cerrar sesión: botón listo otra vez y nada del chat anterior en memoria
+    const lb = document.getElementById('loginBtn');
+    lb.disabled = false;
+    lb.innerHTML = '<ion-icon name="log-in-outline"></ion-icon> Entrar';
+    try {
+      if (unsubChats) { unsubChats(); unsubChats = null; }
+      stopChatListeners();
+      people = []; chatMeta = {}; activeChat = null;
+    } catch (e) {}
     return;
   }
   try {
@@ -216,10 +225,19 @@ function go(tab) {
      permisos:vPermisos }[tab] || vInicio)();
 }
 
+// Lo que se abre al tocar una fila se guarda aquí y la fila sólo lleva el
+// id: meter el dato entero en el onclick se rompía con un apóstrofo.
+const CACHE = {};
+function guarda(o) { CACHE[o.id] = o; return esc(o.id); }
 const el = () => document.getElementById('view');
+// Una vista lenta que termina cuando la persona ya cambió de pestaña no
+// debe pintar encima de la pestaña nueva: se corta con este centinela.
+const VISTA_VIEJA = { viejo: true };
+function vista(tab) { if (TAB !== tab) throw VISTA_VIEJA; return el(); }
 const loading = (n=3) => el().innerHTML = '<div class="skel-card"></div>'.repeat(n);
 
 function errView(err) {
+  if (err === VISTA_VIEJA) return;
   console.error(err);
   el().innerHTML = `<div class="card"><div class="empty">
     <ion-icon name="alert-circle-outline"></ion-icon><p>${esc(err.message)}</p></div></div>`;
@@ -279,7 +297,7 @@ async function vInicio() {
     }).join('') : `<div class="empty"><ion-icon name="time-outline"></ion-icon>
       <p>Nadie tiene la entrada marcada en ${storeShort(store)}.</p></div>`;
 
-    el().innerHTML = `
+    vista('inicio').innerHTML = `
       <div style="margin-bottom:12px">
         <div style="font-size:24px;font-weight:800;letter-spacing:-.04em">Hola, ${esc((ME.name||'').split(' ')[0])}</div>
         <div style="font-size:13.5px;color:var(--muted);margin-top:2px">${misEmps.length} colaboradores activos en ${storeShort(tiendaActiva())}</div>
@@ -429,7 +447,7 @@ function verReportes() {
           <span style="margin-left:auto;font-size:11.5px;color:var(--light)">${fDateShort(r.date)}</span>
         </div>
         <p style="margin:8px 0 0;font-size:13.5px;line-height:1.5;white-space:pre-wrap">${esc(r.texto||'')}</p>
-        ${r.foto ? `<img src="${r.foto}" alt="Foto" loading="lazy" onclick="verFoto('${r.foto}')"
+        ${r.foto ? `<img src="${esc(r.foto)}" alt="Foto" loading="lazy" onclick="verFoto(this.src)"
           style="margin-top:9px;width:100%;max-width:230px;border-radius:10px;border:1px solid var(--line);aspect-ratio:${(r.w||4)}/${(r.h||3)};object-fit:cover">` : ''}
         ${(r.status||'nuevo')==='nuevo' ? `
           <button class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="revisarRep('${r.id}',this)">
@@ -590,6 +608,7 @@ async function vGrupo() {
 }
 
 function paintConvs() {
+  if (TAB !== 'grupo') return;
   const tiendaAct = tiendaActiva();
   const a = chatMeta[anunciosId(tiendaAct)] || {};
   const pend = {}; sinLeer(Object.values(chatMeta)).forEach(c => pend[c.id] = true);
@@ -755,15 +774,15 @@ function paintMsgs(list) {
         <div class="anuncio-h">${avatar(m.senderName,22)}<b>${esc(m.senderName)}</b>
           <time>${fTime(d)}</time></div>
         <div class="anuncio-b">${m.type === 'image'
-          ? `<img class="anuncio-foto" src="${m.url}" alt="Foto" loading="lazy" onclick="verFoto('${m.url}')">`
+          ? `<img class="anuncio-foto" src="${esc(m.url)}" alt="Foto" loading="lazy" onclick="verFoto(this.src)">`
           : esc(m.text).replace(/\n/g,'<br>')}</div>
         <div class="anuncio-rx">${rxPills(m)}${rxUi(m)}</div>
         ${esUltimoMio ? estadoDe(m) : ''}</div>`;
     } else {
       const burbuja = `<div class="bub ${m.type==='image'?'bub-foto':''}">
         ${m.type === 'image'
-          ? `<img src="${m.url}" alt="Foto" loading="lazy"
-                  style="aspect-ratio:${(m.w||4)}/${(m.h||3)}" onclick="verFoto('${m.url}')">`
+          ? `<img src="${esc(m.url)}" alt="Foto" loading="lazy"
+                  style="aspect-ratio:${(Number(m.w)||4)}/${(Number(m.h)||3)}" onclick="verFoto(this.src)">`
           : `<div class="txt">${esc(m.text).replace(/\n/g,'<br>')}</div>`}
         <div class="at">${fTime(d)}</div></div>`;
       html += `<div class="bub-row ${mio?'me':''} ${seguido?'seguido':''} ${ultimo?'ultimo':''}">
@@ -904,6 +923,7 @@ function closeThread() {
   document.getElementById('thread').classList.remove('on');
   if (unsubMsgs) { unsubMsgs(); unsubMsgs = null; }
   activeChat = null;
+  if (TAB === 'grupo') paintConvs();   // quita el punto de "sin leer" al volver
 }
 
 // ══════════ Viajes ══════════
@@ -924,7 +944,7 @@ async function vViajes() {
 
     const fila = r => {
       const abierto = r.status === 'en-ruta';
-      return `<div class="row ${abierto?'row-viva':''}" onclick='verViaje(${JSON.stringify(JSON.stringify(r))})'>
+      return `<div class="row ${abierto?'row-viva':''}" onclick="verViaje('${guarda(r)}')">
         ${avatar(r.employeeName || '?', 38)}
         <div class="row-main">
           <div class="row-t">${esc(r.employeeName || '—')} · ${esc(r.vehiculo || '—')}</div>
@@ -937,7 +957,7 @@ async function vViajes() {
       </div>`;
     };
 
-    el().innerHTML = `
+    vista('viajes').innerHTML = `
       ${chipsTienda('vViajes()')}
       <div class="chips-rango">
         ${['hoy','semana','mes'].map(x => `
@@ -957,8 +977,8 @@ async function vViajes() {
   } catch (err) { errView(err); }
 }
 
-function verViaje(json) {
-  const r = JSON.parse(json);
+function verViaje(id) {
+  const r = JSON.parse(id);
   const abierto = r.status === 'en-ruta';
   openSheet(`
     <h3>${esc(r.employeeName || '—')}</h3>
@@ -1025,7 +1045,7 @@ async function vPedidos() {
       const est = p.tipo === 'persona'
         ? (p.status === 'aceptado' ? { label:'Aceptado', badge:'b-green' } : { label:'Por aceptar', badge:'b-amber' })
         : (PED_EST[p.status||'borrador'] || PED_EST.borrador);
-      return `<div class="row row-link" onclick='verPedido(${JSON.stringify(JSON.stringify(p))})'>
+      return `<div class="row row-link" onclick="verPedido('${guarda(p)}')">
         <div class="row-main">
           <div class="row-t">${esc(p.title || 'Pedido')}</div>
           <div class="row-s">${fDateShort(p.date)} · ${esc(p.createdByName || '—')}${p.tipo === 'persona' ? ' → ' + esc(p.paraName || '—') : ''} · ${(p.items||[]).length} artículos</div>
@@ -1033,19 +1053,19 @@ async function vPedidos() {
         <span class="badge ${est.badge}">${est.label}</span>
       </div>`;
     };
-    el().innerHTML = `
+    vista('pedidos').innerHTML = `
       ${chipsTienda('vPedidos()')}
       ${peds.length
         ? `<div class="card">${peds.map(fila).join('')}</div>`
         : `<div class="card"><div class="empty"><ion-icon name="clipboard-outline"></ion-icon>
              <p>No hay pedidos en ${storeShort(tiendaActiva())}.</p></div></div>`}
-      ${entre.length ? `<div class="sec-t" style="margin:18px 4px 8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)">Entre colaboradores</div>
+      ${entre.length ? `<div class="section-t" style="margin-top:18px">Entre colaboradores</div>
         <div class="card">${entre.map(fila).join('')}</div>` : ''}`;
   } catch (err) { errView(err); }
 }
 
-function verPedido(json) {
-  const p = JSON.parse(json);
+function verPedido(id) {
+  const p = JSON.parse(id);
   const items = p.items || [];
   const est = p.status || 'borrador';
   openSheet(`
@@ -1097,14 +1117,14 @@ async function vPermisos() {
           ${avatar(t.employeeName || '?', 38)}
           <div style="flex:1;min-width:0">
             <div class="row-t">${esc(t.employeeName || '—')}</div>
-            <div class="row-s">${TO_TIPO[t.type] || t.type || 'Permiso'} · ${fDateShort(t.startDate)} – ${fDate(t.endDate)}</div>
+            <div class="row-s">${esc(TO_TIPO[t.type] || t.type || 'Permiso')} · ${fDateShort(t.startDate)} – ${fDate(t.endDate)}</div>
           </div>
         </div>
         ${t.reason ? `<p class="lead" style="margin-bottom:10px">"${esc(t.reason)}"</p>` : ''}
         <div style="display:flex;gap:8px">
-          <button class="btn btn-primary" style="flex:1" onclick='aprobar(${JSON.stringify(JSON.stringify(t))})'>
+          <button class="btn btn-primary" style="flex:1" onclick="aprobar('${guarda(t)}')">
             <ion-icon name="checkmark-outline"></ion-icon> Aprobar</button>
-          <button class="btn btn-ghost" style="flex:1" onclick='abrirDenegar(${JSON.stringify(JSON.stringify(t))})'>
+          <button class="btn btn-ghost" style="flex:1" onclick="abrirDenegar('${guarda(t)}')">
             <ion-icon name="close-outline"></ion-icon> Denegar</button>
         </div>
       </div>`;
@@ -1120,7 +1140,7 @@ async function vPermisos() {
       </div>`;
     };
 
-    el().innerHTML = `
+    vista('permisos').innerHTML = `
       ${pend.length
         ? `<div class="section-t">Por resolver</div>${pend.map(filaPend).join('')}`
         : `<div class="card" style="margin-bottom:14px"><div class="empty">
@@ -1129,8 +1149,8 @@ async function vPermisos() {
   } catch (err) { errView(err); }
 }
 
-async function aprobar(json) {
-  const t = JSON.parse(json);
+async function aprobar(id) {
+  const t = JSON.parse(id);
   try {
     await updateTimeOff(t.id, {
       status: 'approved',
@@ -1150,8 +1170,8 @@ async function aprobar(json) {
   } catch (err) { toast('No se pudo aprobar: ' + err.message, 'err'); }
 }
 
-function abrirDenegar(json) {
-  const t = JSON.parse(json);
+function abrirDenegar(id) {
+  const t = JSON.parse(id);
   openSheet(`
     <h3>Denegar permiso</h3>
     <p class="lead">${esc(t.employeeName || '—')} · ${fDateShort(t.startDate)} – ${fDate(t.endDate)}</p>
