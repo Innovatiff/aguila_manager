@@ -978,7 +978,8 @@ async function vViajes() {
 }
 
 function verViaje(id) {
-  const r = JSON.parse(id);
+  const r = CACHE[id];
+  if (!r) return;
   const abierto = r.status === 'en-ruta';
   openSheet(`
     <h3>${esc(r.employeeName || '—')}</h3>
@@ -1065,7 +1066,8 @@ async function vPedidos() {
 }
 
 function verPedido(id) {
-  const p = JSON.parse(id);
+  const p = CACHE[id];
+  if (!p) return;
   const items = p.items || [];
   const est = p.status || 'borrador';
   openSheet(`
@@ -1150,7 +1152,8 @@ async function vPermisos() {
 }
 
 async function aprobar(id) {
-  const t = JSON.parse(id);
+  const t = CACHE[id];
+  if (!t) return;
   try {
     await updateTimeOff(t.id, {
       status: 'approved',
@@ -1171,7 +1174,8 @@ async function aprobar(id) {
 }
 
 function abrirDenegar(id) {
-  const t = JSON.parse(id);
+  const t = CACHE[id];
+  if (!t) return;
   openSheet(`
     <h3>Denegar permiso</h3>
     <p class="lead">${esc(t.employeeName || '—')} · ${fDateShort(t.startDate)} – ${fDate(t.endDate)}</p>
