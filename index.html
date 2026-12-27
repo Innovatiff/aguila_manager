@@ -837,13 +837,18 @@ function abrirChat(id) {
   if (!ME || !id) return;
   if (!Object.keys(chatMeta).length) { chatPendiente = id; return; }   // aún cargando
   const canal = /^(anuncios|tienda)_(\w+)$/.exec(id);
-  if (canal && STORES[canal[2]]) return canal[1] === 'anuncios' ? openAnuncios(canal[2]) : openTienda(canal[2]);
   const c = chatMeta[id];
-  if (c && c.type === 'grupo') return openGrupo(id);
-  if (String(id).startsWith('dm_')) {
+  let abre = null;
+  if (canal && STORES[canal[2]]) abre = () => canal[1] === 'anuncios' ? openAnuncios(canal[2]) : openTienda(canal[2]);
+  else if (c && c.type === 'grupo') abre = () => openGrupo(id);
+  else if (String(id).startsWith('dm_')) {
     const otro = ((c && c.participants) || id.slice(3).split('__')).find(p => p !== ME.pid);
-    if (otro) openDm(otro);
+    if (otro) abre = () => openDm(otro);
   }
+  if (!abre) return;
+  // Se llega desde un aviso: una hoja abierta taparía la conversación
+  cerrarCapas(['hilo', 'pantalla']);
+  abre();
 }
 
 // ══════════ Viajes ══════════
